@@ -51,23 +51,20 @@ class Settings(BaseSettings):
     )
 
     # --- Relevance funnel thresholds (section 11, configurable per section) -
-    lexical_candidate_limit: int = Field(
-        default=300, description="Max candidates kept by the cheap lexical filter"
-    )
-    embedding_candidate_limit: int = Field(
-        default=60, description="Max candidates kept by the embedding-similarity filter"
-    )
     embedding_similarity_threshold: float = Field(
         default=0.2, description="Minimum cosine similarity to survive the embedding filter"
     )
     llm_classify_limit: int = Field(
-        default=30, description="Max candidates sent to the LLM relevance classifier per run"
+        default=80, description="Max candidates per direction sent to the LLM classifier per run"
     )
     relevance_score_threshold: float = Field(
         default=0.4, description="Minimum LLM relevance score to avoid the 'irrelevant' category"
     )
 
     # --- Digest / monitoring --------------------------------------------
+    digest_max_papers: int = Field(
+        default=5, description="Max papers per direction per digest; the rest stay queued"
+    )
     digest_hour_utc: int = Field(default=13, ge=0, le=23, description="Informational only: GH Actions cron controls actual timing")
 
     # --- Paper analysis ---------------------------------------------------

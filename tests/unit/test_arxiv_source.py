@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from litagent.discovery.arxiv import _parse_feed, normalize_arxiv_id
+from datetime import date
+
+from litagent.discovery.arxiv import _parse_feed, build_recent_query, normalize_arxiv_id
 
 _SAMPLE_FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -61,3 +63,12 @@ def test_normalize_arxiv_id_pdf_url() -> None:
 
 def test_normalize_arxiv_id_strips_whitespace() -> None:
     assert normalize_arxiv_id("  1706.03762  ") == "1706.03762"
+
+
+def test_build_recent_query_ors_terms_and_ands_plus_groups() -> None:
+    query = build_recent_query(
+        ["voice agent", "speech + serving"], since=date(2026, 11, 10), until=date(2026, 12, 1)
+    )
+    assert '(ti:"voice agent" OR abs:"voice agent")' in query
+    assert '(ti:"speech" OR abs:"speech") AND (ti:"serving" OR abs:"serving")' in query
+    assert "submittedDate:[202611100000 TO 202612012359]" in query

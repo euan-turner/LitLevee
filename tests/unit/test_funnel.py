@@ -56,17 +56,6 @@ def _paper(title: str) -> DiscoveredPaper:
 
 
 @pytest.mark.asyncio
-async def test_funnel_rejects_lexically_irrelevant_papers() -> None:
-    paper = DiscoveredPaper(title="Ferroptosis", abstract="Cell biology.", source="test")
-    results = await run_funnel(
-        _DIRECTION, [paper], embedding_client=_FakeEmbeddingClient(), llm_client=_FakeLLMClient()
-    )
-    assert len(results) == 1
-    assert results[0].category == RelevanceCategory.IRRELEVANT
-    assert results[0].stage_reached.value == "lexical"
-
-
-@pytest.mark.asyncio
 async def test_funnel_classifies_survivors_with_llm() -> None:
     paper = _paper("Relevant Serving System")
     results = await run_funnel(
@@ -102,3 +91,17 @@ async def test_funnel_keeps_category_at_or_above_threshold() -> None:
     )
     assert len(results) == 1
     assert results[0].category == RelevanceCategory.INTERESTING
+
+
+@pytest.mark.asyncio
+async def test_funnel_keeps_must_see_arxiv_title_even_if_llm_rejects() -> None:
+    direction = _DIRECTION.model_copy(update={"must_see": ["full-duplex"]})
+    wanted = DiscoveredPaper(title="A Full Duplex Speech Model", source="arxiv")
+    wireless = DiscoveredPaper(title="Full-Duplex Relaying", source="openalex")
+    llm_client = _FakeLLMClient(score=0.0, category=RelevanceCategory.IRRELEVANT)
+    results = await run_funnel(
+        direction, [wireless, wanted], embedding_client=_FakeEmbeddingClient(), llm_client=llm_client
+    )
+    categories = {r.paper.title: r.category for r in results}
+    assert categories[wanted.title] == RelevanceCategory.INTERESTING
+    assert categories[wireless.title] == RelevanceCategory.IRRELEVANT

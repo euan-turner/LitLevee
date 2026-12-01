@@ -1,7 +1,9 @@
 """Orchestrates the full relevance funnel (section 11):
 
-    metadata filtering -> lexical retrieval -> embedding retrieval
-        -> LLM relevance classifier
+    embedding retrieval -> LLM relevance classifier
+
+There is deliberately no keyword filter: matching YAML phrases as exact
+substrings rejected most relevant papers before any model saw them.
 
 Every candidate gets a `FunnelResult`, including ones rejected early --
 `stage_reached` records how far it got, so a rejection is always
@@ -14,12 +16,16 @@ import logging
 from dataclasses import dataclass
 
 from litagent.config import settings
-from litagent.db.models import FunnelStage, RelevanceCategory, ResearchDirection
+from litagent.db.models import (
+    DIGESTIBLE_CATEGORIES,
+    FunnelStage,
+    RelevanceCategory,
+    ResearchDirection,
+)
 from litagent.discovery.base import DiscoveredPaper
 from litagent.llm import LLMClient
 from litagent.relevance.classifier import classify_relevance
 from litagent.relevance.embedding import EmbeddingClient, filter_by_embedding
-from litagent.relevance.lexical import filter_lexical
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +51,17 @@ def _rejected(paper: DiscoveredPaper, stage: FunnelStage, reason: str) -> Funnel
     )
 
 
+def _squash(text: str) -> str:
+    return " ".join(text.lower().replace("-", " ").split())
+
+
+def is_must_see(direction: ResearchDirection, paper: DiscoveredPaper) -> bool:
+    """arXiv only: other sources are unfiltered by field, so "full duplex"
+    there is often wireless communications."""
+    title = _squash(paper.title)
+    return paper.source == "arxiv" and any(_squash(t) in title for t in direction.must_see)
+
+
 async def run_funnel(
     direction: ResearchDirection,
     candidates: list[DiscoveredPaper],
@@ -54,19 +71,11 @@ async def run_funnel(
 ) -> list[FunnelResult]:
     results: list[FunnelResult] = []
 
-    lexical_survivors = filter_lexical(direction, candidates)
-    lexical_survivor_ids = {id(p) for p in lexical_survivors}
-    for paper in candidates:
-        if id(paper) not in lexical_survivor_ids:
-            results.append(
-                _rejected(paper, FunnelStage.LEXICAL, "No included-scope terms matched.")
-            )
-
     embedding_survivors = await filter_by_embedding(
-        direction, lexical_survivors, client=embedding_client
+        direction, candidates, client=embedding_client
     )
     embedding_survivor_ids = {id(paper) for paper, _ in embedding_survivors}
-    for paper in lexical_survivors:
+    for paper in candidates:
         if id(paper) not in embedding_survivor_ids:
             results.append(
                 _rejected(
@@ -75,6 +84,9 @@ async def run_funnel(
                     "Below the embedding-similarity threshold for this direction.",
                 )
             )
+
+    # Must-see papers jump the queue so the cap can never drop them.
+    embedding_survivors.sort(key=lambda item: not is_must_see(direction, item[0]))
 
     # The LLM stage is the expensive one (section 28), so it's additionally
     # capped even after the embedding filter already thinned the pool.
@@ -107,12 +119,17 @@ async def run_funnel(
             # the digest just because the label itself wasn't "irrelevant".
             category = RelevanceCategory.IRRELEVANT
             reason = f"{reason} (demoted: score {judgement.score:.2f} below threshold)"
+        score = judgement.score
+        if is_must_see(direction, paper) and category not in DIGESTIBLE_CATEGORIES:
+            category = RelevanceCategory.INTERESTING
+            score = max(score, settings.relevance_score_threshold)
+            reason = f"{reason} (kept: title matches must_see)"
         results.append(
             FunnelResult(
                 paper=paper,
                 stage_reached=FunnelStage.LLM,
                 category=category,
-                score=judgement.score,
+                score=score,
                 subtopics=judgement.subtopics,
                 reason=reason,
             )

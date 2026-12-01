@@ -349,6 +349,9 @@ def undigested_matches(
         f"""SELECT * FROM paper_directions
             WHERE direction_id = ? AND digested_at IS NULL
               AND relevance_category IN ({placeholders})
+              AND paper_id NOT IN (
+                  SELECT paper_id FROM paper_directions WHERE digested_at IS NOT NULL
+              )
             ORDER BY relevance_score DESC""",
         (direction_id, *categories),
     ).fetchall()

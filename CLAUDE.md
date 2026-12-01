@@ -326,6 +326,25 @@ irrelevant) stays deferred to the always-on-VM phase (section 25 onwards)
   a duplicate *within* the same run, before that row is written. Fixed
   with a `seen_paper_ids` set alongside it in `pipeline._process_direction`.
 
+### Broad fetch, no keyword filter (recall fix)
+
+The live database showed the voice direction surfacing 2 papers in six
+weeks. Causes: arXiv was queried with each topic as an exact phrase (most
+matched nothing), and the lexical stage matched whole YAML phrases as
+substrings, rejecting 358 of 373 candidates, including full-duplex papers.
+
+- arXiv now gets one OR query over `search_terms`, restricted to a set of
+  categories and a 21-day `submittedDate` window (arXiv does support date
+  filtering, contrary to earlier notes above).
+- The lexical stage is gone: embedding ranking, then up to 80 LLM calls per
+  direction. Only LLM verdicts are final; other papers are retried.
+- `must_see` title terms are always surfaced (arXiv only).
+- Digests are capped at `digest_max_papers` per direction, the rest stay
+  queued, and a paper is posted once across directions.
+- The classifier now leans towards recall (user preference). Budget is
+  about GBP 10/month.
+- Not yet done: amending directions from Slack, and a scheduled agent.
+
 ### Milestone 1 — Slack skeleton
 - Used `slack-bolt` with **Socket Mode** exactly as specified, so no public
   HTTP endpoint/ingress is needed even in production.

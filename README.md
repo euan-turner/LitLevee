@@ -13,7 +13,7 @@ full design and `CLAUDE.md` for implementation notes and decision history.
 
 Following `new_design.md`'s V1 milestones (section 37). Implemented:
 research-direction YAML profiles, arXiv/OpenAlex/Semantic Scholar
-discovery, a lexical -> embedding -> LLM relevance funnel, structured paper
+discovery, a embedding -> LLM relevance funnel, structured paper
 analysis (author/institution tagging included), one-time landscape
 discovery, the daily Slack digest, and the GitHub Actions workflow.
 Interactive Slack functionality (feedback buttons, `/literature`) is
@@ -94,6 +94,17 @@ daily monitoring -- it searches broadly and historically rather than just
 the recent-publication window (section 2.2).
 
 `directions/mlsys-llm-serving.yaml` ships as a real starter example.
+
+### What gets fetched
+
+- `search_terms`: broad arXiv title/abstract terms, OR'd together (`a + b`
+  requires both). Widen these if you're missing papers.
+- `must_see`: an arXiv paper with one of these in its title is always
+  surfaced.
+- `monitoring.publication_window_hours`: how far back each run looks.
+
+Each digest holds at most `DIGEST_MAX_PAPERS` (5) per direction; the rest
+stay queued for later days.
 
 ## Running the daily pipeline
 

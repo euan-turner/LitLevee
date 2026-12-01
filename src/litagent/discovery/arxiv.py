@@ -6,9 +6,10 @@ which returns an Atom feed. No API key is required.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime
 from xml.etree import ElementTree
 
 import httpx
@@ -24,6 +25,25 @@ _ARXIV_URL_ID_RE = re.compile(
     r"arxiv\.org/(?:abs|pdf)/(?P<id>[\w.\-/]+?)(?:v\d+)?(?:\.pdf)?/?$", re.IGNORECASE
 )
 _TRAILING_VERSION_RE = re.compile(r"v\d+$")
+
+
+# Fields these directions publish in. Keeps wireless "full-duplex" (cs.IT,
+# cs.NI, eess.SP) out of the results.
+_CATEGORIES = ("cs.AI", "cs.CL", "cs.CV", "cs.DC", "cs.HC", "cs.LG", "cs.MM", "cs.SD", "eess.AS")
+_PAGE_SIZE = 200
+_PAGE_DELAY_SECONDS = 3.0  # arXiv asks for at most one request every 3s
+_MAX_ATTEMPTS = 4
+
+
+def build_recent_query(terms: list[str], *, since: date, until: date) -> str:
+    """OR together `terms` over title/abstract; "a + b" requires both."""
+    groups = []
+    for term in terms:
+        parts = [f'(ti:"{p.strip()}" OR abs:"{p.strip()}")' for p in term.split(" + ")]
+        groups.append("(" + " AND ".join(parts) + ")")
+    categories = " OR ".join(f"cat:{c}" for c in _CATEGORIES)
+    window = f"submittedDate:[{since:%Y%m%d}0000 TO {until:%Y%m%d}2359]"
+    return f"({' OR '.join(groups)}) AND ({categories}) AND {window}"
 
 
 def normalize_arxiv_id(text: str) -> str:
@@ -68,6 +88,55 @@ class ArxivSource:
         finally:
             if owns_client:
                 await client.aclose()
+
+    async def search_recent(
+        self, terms: list[str], *, since: date, until: date, max_results: int = 2000
+    ) -> list[DiscoveredPaper]:
+        """Everything submitted in the window that matches any of `terms`.
+
+        Pages through the results. A page that still fails after retries ends
+        the fetch with whatever was collected, unless nothing was.
+        """
+        client = self._client or httpx.AsyncClient(timeout=60.0)
+        owns_client = self._client is None
+        papers: list[DiscoveredPaper] = []
+        params = {
+            "search_query": build_recent_query(terms, since=since, until=until),
+            "max_results": _PAGE_SIZE,
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        }
+        try:
+            for start in range(0, max_results, _PAGE_SIZE):
+                try:
+                    page = await self._get_page(client, {**params, "start": start})
+                except httpx.HTTPError:
+                    if not papers:
+                        raise
+                    logger.exception("arXiv paging stopped early at result %d", start)
+                    break
+                papers.extend(page)
+                if len(page) < _PAGE_SIZE:
+                    break
+                await asyncio.sleep(_PAGE_DELAY_SECONDS)
+        finally:
+            if owns_client:
+                await client.aclose()
+        return papers
+
+    async def _get_page(
+        self, client: httpx.AsyncClient, params: dict[str, str | int]
+    ) -> list[DiscoveredPaper]:
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                response = await client.get(_ARXIV_API_URL, params=params)
+                response.raise_for_status()
+                return _parse_feed(response.text)
+            except httpx.HTTPError:
+                if attempt == _MAX_ATTEMPTS:
+                    raise
+                await asyncio.sleep(_PAGE_DELAY_SECONDS * attempt * 2)
+        return []  # unreachable
 
     async def search_by_author(
         self, author_name: str, *, max_results: int = 25

@@ -37,6 +37,22 @@ methods:
 - edge computing
 - cloud computing
 - collaborative inference
+# Broad arXiv title/abstract terms (OR'd; "a + b" means both).
+search_terms:
+- full duplex
+- duplex model
+- omni-modal
+- omnimodal
+- speech-to-speech
+- streaming multimodal
+- real-time interaction
+- real-time multimodal
+- multimodal + serving
+- multimodal + edge-cloud
+# A paper with one of these in its title is always surfaced.
+must_see:
+- full-duplex
+
 priority:
   core:
   - full-duplex multimodal interaction
@@ -69,6 +85,6 @@ seeds:
   positive: []
   negative: []
 monitoring:
-  enabled: false
+  enabled: true
   frequency: daily
-  publication_window_hours: 48
+  publication_window_hours: 504

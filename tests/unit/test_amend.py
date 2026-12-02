@@ -8,7 +8,7 @@ import pytest
 
 from litagent.amend import AmendmentPlan, process_amendments
 from litagent.db.connection import get_connection
-from litagent.db.repository import get_meta
+from litagent.db.repository import get_meta, get_paper_direction_match
 from litagent.directions import Amendment, edit_direction, load_direction
 from litagent.discovery.arxiv import ArxivSource, extract_arxiv_ids
 from litagent.slack import fetch_new_messages
@@ -212,6 +212,15 @@ async def test_process_amendments_applies_replies_in_thread_and_advances_cursor(
     assert post["thread_ts"] == "10.0"
     assert "listens while" in post["text"] and "matches its search_terms" in post["text"]
     assert get_meta(conn, "slack_cursor") == "10.0"
+    # A pasted paper added as an example is queued for the next digest.
+    assert "Queued for the next digest" in post["text"]
+    match = get_paper_direction_match(conn, _only_paper_id(conn), "voice")
+    assert match is not None and match.relevance_category.value == "core"
+    assert match.digested_at is None
+
+
+def _only_paper_id(conn) -> str:
+    return conn.execute("SELECT id FROM papers").fetchone()["id"]
 
 
 @pytest.mark.asyncio
@@ -228,6 +237,7 @@ async def test_process_amendments_dry_run_changes_nothing(tmp_path, slack_settin
     assert (directory / "voice.yaml").read_text() == _YAML
     assert slack.posts == []
     assert get_meta(conn, "slack_cursor") is None
+    assert get_paper_direction_match(conn, _only_paper_id(conn), "voice") is None
     assert "listens while" in capsys.readouterr().out
 
 

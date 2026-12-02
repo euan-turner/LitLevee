@@ -26,12 +26,20 @@ from slack_sdk.errors import SlackApiError
 from slack_sdk.web.async_client import AsyncWebClient
 
 from litagent.config import settings
-from litagent.db.models import Paper, ResearchDirection
+from litagent.db.models import (
+    FunnelStage,
+    Paper,
+    PaperDirectionMatch,
+    RelevanceCategory,
+    ResearchDirection,
+)
 from litagent.db.repository import (
     get_meta,
     get_paper_direction_match,
     set_meta,
+    store_paper_direction_match,
     upsert_paper,
+    upsert_research_direction,
 )
 from litagent.directions import (
     DIRECTIONS_DIR,
@@ -104,7 +112,14 @@ def _diagnose(conn, linked: _LinkedPaper, direction: ResearchDirection) -> str:
     else:
         history = "never judged for this direction"
     found = matches_search_terms(direction, linked.paper.title, linked.paper.abstract)
-    return f"{history}; {'matches' if found else 'does NOT match'} its search_terms"
+    verdict = f"{'matches' if found else 'does NOT match'} its search_terms"
+    if match is None and found:
+        # It would pass today's filter, so it must have been missed earlier.
+        verdict += (
+            " (so it was missed earlier: the daily arXiv feed covers one day, so papers "
+            "announced before a fix, or on a day a run failed, are never seen)"
+        )
+    return f"{history}; {verdict}"
 
 
 def _describe_papers(conn, papers: list[_LinkedPaper], directions: list[ResearchDirection]) -> str:
@@ -135,6 +150,43 @@ async def _resolve_papers(conn, text: str, arxiv: ArxivSource) -> list[_LinkedPa
         paper, _ = upsert_paper(conn, discovered)
         linked.append(_LinkedPaper(paper=paper, discovered=discovered))
     return linked
+
+
+def _flag_pasted_papers(
+    conn, papers: list[_LinkedPaper], amendments: list[Amendment], directions: dict[str, ResearchDirection]
+) -> list[str]:
+    """A paper you paste and add as an example is one you want to read, so queue
+    it for the next digest as a core match (overriding an earlier rejection).
+    Returns the titles queued."""
+    queued: list[str] = []
+    for amendment in amendments:
+        if amendment.field != "seeds.positive" or amendment.action != "add":
+            continue
+        if amendment.direction_id not in directions:
+            continue
+        wanted = {" ".join(v.lower().split()) for v in amendment.values}
+        for linked in papers:
+            if " ".join(linked.paper.title.lower().split()) not in wanted:
+                continue
+            existing = get_paper_direction_match(conn, linked.paper.id, amendment.direction_id)
+            if existing is not None and existing.digested_at is not None:
+                continue  # already shown to you
+            # The match row references the direction, which may never have run.
+            upsert_research_direction(conn, directions[amendment.direction_id])
+            store_paper_direction_match(
+                conn,
+                PaperDirectionMatch(
+                    paper_id=linked.paper.id,
+                    direction_id=amendment.direction_id,
+                    relevance_score=1.0,
+                    relevance_category=RelevanceCategory.CORE,
+                    reason="You flagged this paper in Slack.",
+                    stage_reached=FunnelStage.LLM,
+                    created_at=datetime.now(UTC),
+                ),
+            )
+            queued.append(linked.paper.title)
+    return queued
 
 
 def _format_change(change: AppliedChange) -> str | None:
@@ -206,6 +258,16 @@ async def handle_message(
         if formatted:
             lines.append(f"*{updated.name}* (`{direction_id}`)\n" + "\n".join(formatted))
 
+    if not dry_run:
+        # The files are already edited, so a failure here must not turn into a
+        # "couldn't process that message" reply.
+        try:
+            queued = _flag_pasted_papers(conn, papers, plan.amendments, by_id)
+        except Exception:
+            logger.exception("Could not queue pasted papers for the digest")
+            queued = []
+        if queued:
+            lines.append("Queued for the next digest: " + "; ".join(queued))
     if not lines:
         lines.append("Nothing needed changing.")
     for linked in papers:

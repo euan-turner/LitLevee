@@ -56,9 +56,11 @@ Rules for `amend`:
   use it. If it could belong to several and the choice matters, use
   `clarify`.
 - For a linked paper: add its exact title to `seeds.positive` of the most
-  fitting direction. If the diagnosis says it does NOT match that direction's
-  `search_terms`, also add one or two short, general terms (not the paper's
-  title) that would have caught it and similar papers.
+  fitting direction (the paper is then queued for the next digest). Add a
+  search term ONLY if the diagnosis says it does NOT match that direction's
+  `search_terms`; then add one or two short, general terms (not the paper's
+  title) that would have caught it and similar papers. If it already matches,
+  add no search term.
 - "I don't want X" -> add to `scope.excluded` (and `seeds.negative` if it is a
   paper). "More of X" -> add to `search_terms` and `topics`.
 - For `research_question` and `enabled`, `action` is `set` and `values` has

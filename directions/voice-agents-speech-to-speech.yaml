@@ -53,6 +53,24 @@ methods:
   - cascaded ASR-LLM-TTS
   - end-to-end full-duplex modelling
 
+# Broad arXiv title/abstract terms (OR'd; "a + b" means both).
+search_terms:
+- full duplex
+- speech-to-speech
+- voice agent
+- spoken dialogue
+- speech language model
+- audio language model
+- omni-modal
+- real-time speech
+- streaming speech
+- speech + serving
+- voice + latency
+
+# A paper with one of these in its title is always surfaced.
+must_see:
+  - full-duplex
+
 priority:
   core:
     - voice and audio agent serving and inference systems
@@ -111,4 +129,4 @@ seeds:
 monitoring:
   enabled: true
   frequency: daily
-  publication_window_hours: 48
+  publication_window_hours: 504

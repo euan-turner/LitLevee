@@ -40,6 +40,12 @@ class DiscoveredPaper(BaseModel):
     source: str
 
 
+def is_unreviewed_upload(paper: DiscoveredPaper) -> bool:
+    """Zenodo (DOI prefix 10.5281) takes anyone's upload with no review. In the
+    first dry run it supplied a digest's worth of templated near-duplicates."""
+    return (paper.doi or "").lower().startswith("10.5281/")
+
+
 class PaperSource(Protocol):
     async def search(
         self, query: str, *, max_results: int = 50, sort_by: str = "relevance"

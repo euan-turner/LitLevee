@@ -71,7 +71,7 @@ class Seeds(BaseModel):
 class Monitoring(BaseModel):
     enabled: bool = True
     frequency: str = "daily"
-    publication_window_hours: int = 48
+    publication_window_hours: int = 504  # 21 days
 
 
 class Priority(BaseModel):
@@ -88,6 +88,10 @@ class ResearchDirection(BaseModel):
     topics: list[str] = Field(default_factory=list)
     adjacent: list[str] = Field(default_factory=list)
     methods: list[str] = Field(default_factory=list)
+    # Broad arXiv title/abstract terms, OR'd together; "a + b" means both.
+    search_terms: list[str] = Field(default_factory=list)
+    # An arXiv paper with one of these in its title is always surfaced.
+    must_see: list[str] = Field(default_factory=list)
     priority: Priority = Field(default_factory=Priority)
     venues: VenuePriority = Field(default_factory=VenuePriority)
     seeds: Seeds = Field(default_factory=Seeds)

@@ -326,6 +326,36 @@ irrelevant) stays deferred to the always-on-VM phase (section 25 onwards)
   a duplicate *within* the same run, before that row is written. Fixed
   with a `seen_paper_ids` set alongside it in `pipeline._process_direction`.
 
+### Broad fetch, no keyword filter (recall fix)
+
+The live database showed the voice direction surfacing 2 papers in six
+weeks. Causes: arXiv was queried with each topic as an exact phrase (most
+matched nothing), and the lexical stage matched whole YAML phrases as
+substrings, rejecting 358 of 373 candidates, including full-duplex papers.
+
+- **arXiv's API (`export.arxiv.org`) returns 403 to GitHub Actions
+  runners** for every query, plain ones included. The database shows it
+  supplied ~100 papers/day until mid-October 2026 and ~none after, which
+  nothing flagged (a failed source is only logged). Discovery now reads
+  arXiv's official RSS feeds (`rss.arxiv.org/atom/<categories>`, reachable
+  from CI, one announcement day per fetch) once per run and filters by
+  `search_terms`. Do not try to evade the block (e.g. browser User-Agents).
+  The feed has no history, so a missed daily run loses that day.
+- Semantic Scholar was dropped from daily discovery: it cost ~12 min of
+  rate-limit waiting per run and none of its papers passed the classifier.
+- Zenodo DOIs (`10.5281/`) are dropped from OpenAlex results: the first
+  CI dry run's whole full-duplex digest was one author's templated uploads.
+- Analysis now runs only for the papers going into the digest, not every
+  approved paper (a backlog run took over 40 minutes).
+- The lexical stage is gone: embedding ranking, then up to 80 LLM calls per
+  direction. Only LLM verdicts are final; other papers are retried.
+- `must_see` title terms are always surfaced (arXiv only).
+- Digests are capped at `digest_max_papers` per direction, the rest stay
+  queued, and a paper is posted once across directions.
+- The classifier now leans towards recall (user preference). Budget is
+  about GBP 10/month.
+- Not yet done: amending directions from Slack, and a scheduled agent.
+
 ### Milestone 1 — Slack skeleton
 - Used `slack-bolt` with **Socket Mode** exactly as specified, so no public
   HTTP endpoint/ingress is needed even in production.

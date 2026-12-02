@@ -1,7 +1,7 @@
 """LLM relevance classifier (section 12).
 
 The last and most expensive stage of the funnel: only the candidates that
-survived lexical + embedding filtering ever reach here.
+survived embedding filtering ever reach here.
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from litagent.llm import LLMClient, OpenAILLMClient
 from litagent.prompts import render_prompt
 
 _SYSTEM_PROMPT = (
-    "You are a precise, skeptical research-relevance classifier for a "
-    "working ML systems researcher. Do not be generous: an abstract that "
-    "merely uses similar vocabulary to the research direction is not "
-    "automatically relevant."
+    "You are a research-relevance classifier for a working ML systems "
+    "researcher who would rather skim a false positive than miss a paper. "
+    "When in doubt between irrelevant and interesting, choose interesting. "
+    "Shared vocabulary from an unrelated field is still irrelevant."
 )
 
 

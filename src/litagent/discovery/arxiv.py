@@ -26,6 +26,17 @@ _ARXIV_URL_ID_RE = re.compile(
 _TRAILING_VERSION_RE = re.compile(r"v\d+$")
 
 
+# Fields these directions publish in. Keeps wireless "full-duplex" (cs.IT,
+# cs.NI, eess.SP) out of the results.
+CATEGORIES = ("cs.AI", "cs.CL", "cs.CV", "cs.DC", "cs.HC", "cs.LG", "cs.MM", "cs.SD", "eess.AS")
+_RSS_URL = "https://rss.arxiv.org/atom/"
+# arXiv's API (export.arxiv.org) answers 403 to GitHub Actions runners, so
+# daily discovery reads the official RSS feeds instead. Identify ourselves.
+_USER_AGENT = "litagent-literature-monitor/0.1"
+_FEED_NS = {"atom": "http://www.w3.org/2005/Atom", "dc": "http://purl.org/dc/elements/1.1/"}
+_ABSTRACT_RE = re.compile(r"Abstract:\s*(.*)", re.DOTALL)
+
+
 def normalize_arxiv_id(text: str) -> str:
     """Extract a bare arXiv ID from a URL, or strip a version suffix from a bare ID.
 
@@ -65,6 +76,24 @@ class ArxivSource:
             )
             response.raise_for_status()
             return _parse_feed(response.text)
+        finally:
+            if owns_client:
+                await client.aclose()
+
+    async def fetch_new(self, categories: tuple[str, ...] = CATEGORIES) -> list[DiscoveredPaper]:
+        """Papers in the latest announcement of `categories` (arXiv's RSS feed).
+
+        Covers one announcement day, so a daily run sees each paper once.
+        Revised versions of older papers (`replace`) are skipped.
+        """
+        client = self._client or httpx.AsyncClient(timeout=60.0, follow_redirects=True)
+        owns_client = self._client is None
+        try:
+            response = await client.get(
+                _RSS_URL + "+".join(categories), headers={"User-Agent": _USER_AGENT}
+            )
+            response.raise_for_status()
+            return _parse_rss(response.text)
         finally:
             if owns_client:
                 await client.aclose()
@@ -176,3 +205,33 @@ def _parse_datetime(value: str | None) -> datetime | None:
     except ValueError:
         logger.warning("Could not parse arXiv published date: %r", value)
         return None
+
+
+def _parse_rss(xml_text: str) -> list[DiscoveredPaper]:
+    root = ElementTree.fromstring(xml_text)
+    papers = []
+    for entry in root.findall("atom:entry", _FEED_NS):
+        announce = entry.find("{http://arxiv.org/schemas/atom}announce_type")
+        if announce is not None and announce.text and announce.text.startswith("replace"):
+            continue
+        raw_id = (entry.findtext("atom:id", "", _FEED_NS)).rsplit(":", 1)[-1]
+        arxiv_id = _TRAILING_VERSION_RE.sub("", raw_id)
+        title = entry.findtext("atom:title", "", _FEED_NS)
+        if not arxiv_id or not title:
+            continue
+        summary = entry.findtext("atom:summary", "", _FEED_NS)
+        abstract_match = _ABSTRACT_RE.search(summary)
+        creators = entry.findtext("dc:creator", "", _FEED_NS)
+        papers.append(
+            DiscoveredPaper(
+                title=" ".join(title.split()),
+                abstract=_clean(abstract_match.group(1) if abstract_match else summary),
+                authors=[name.strip() for name in creators.split(",") if name.strip()],
+                arxiv_id=arxiv_id,
+                published_at=_parse_datetime(entry.findtext("atom:published", None, _FEED_NS)),
+                paper_url=f"https://arxiv.org/abs/{arxiv_id}",
+                pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
+                source="arxiv",
+            )
+        )
+    return papers

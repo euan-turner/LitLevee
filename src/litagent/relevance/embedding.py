@@ -1,8 +1,8 @@
 """Embedding-retrieval stage of the relevance funnel (section 11).
 
 Cheaper than the LLM classifier but still needs an API call, so it only
-ever runs on the (already lexically-filtered) candidate pool, in one
-batched request.
+ever runs on the not-yet-judged candidate pool, in
+batched requests.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from openai import AsyncOpenAI
 from litagent.config import settings
 from litagent.db.models import ResearchDirection
 from litagent.discovery.base import DiscoveredPaper
+
+_BATCH_SIZE = 200
 
 
 class EmbeddingClient(Protocol):
@@ -63,18 +65,21 @@ async def filter_by_embedding(
 ) -> list[tuple[DiscoveredPaper, float]]:
     """Rank `candidates` by cosine similarity to `direction`, best first.
 
-    Drops anything below `threshold` and caps the result at `limit` -- both
-    default to the configured funnel thresholds (section 11: "the precise
-    thresholds should be configurable").
+    Drops anything below `threshold` (configurable) and, if `limit` is given,
+    caps the result.
     """
     if not candidates:
         return []
-    limit = limit if limit is not None else settings.embedding_candidate_limit
     threshold = threshold if threshold is not None else settings.embedding_similarity_threshold
     client = client or OpenAIEmbeddingClient()
 
     texts = [paper_embedding_text(p) for p in candidates]
-    direction_vector, *vectors = await client.embed([direction_embedding_text(direction), *texts])
+    inputs = [direction_embedding_text(direction), *texts]
+    embedded: list[list[float]] = []
+    # A broad fetch can exceed the provider's per-request input limits.
+    for start in range(0, len(inputs), _BATCH_SIZE):
+        embedded.extend(await client.embed(inputs[start : start + _BATCH_SIZE]))
+    direction_vector, *vectors = embedded
 
     scored = [
         (paper, cosine_similarity(direction_vector, vector))

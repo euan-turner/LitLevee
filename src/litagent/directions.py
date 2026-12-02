@@ -47,6 +47,20 @@ def search_queries(direction: ResearchDirection) -> list[str]:
     return list(direction.topics) or [direction.research_question]
 
 
+def matches_search_terms(direction: ResearchDirection, title: str, abstract: str | None) -> bool:
+    """Whether the text contains any of the direction's broad terms.
+
+    Used on arXiv's unfiltered feed. "a + b" needs both parts; hyphens and
+    case are ignored so "full-duplex" matches "Full Duplex".
+    """
+    def squash(text: str) -> str:
+        return " ".join(text.lower().replace("-", " ").split())
+
+    text = squash(f"{title} {abstract or ''}")
+    terms = [*direction.must_see, *direction.search_terms]
+    return any(all(squash(part) in text for part in term.split(" + ")) for term in terms)
+
+
 def save_direction(direction: ResearchDirection, *, directory: Path = DIRECTIONS_DIR) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{direction.id}.yaml"

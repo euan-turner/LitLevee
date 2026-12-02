@@ -1,7 +1,7 @@
 """The daily monitoring pipeline (section 7's 13 steps).
 
     1-3  discover, normalize, deduplicate  -> discover_for_direction + upsert_paper
-    4-7  metadata/lexical/embedding/LLM funnel -> relevance.funnel.run_funnel
+    4-7  embedding/LLM funnel        -> relevance.funnel.run_funnel
     8    detailed analysis                 -> analysis.analyse.analyse_paper
     9-10 author/institution + direction/subtopic tagging -> already attached
          to the paper_directions row by the funnel + repository.link_authors_
@@ -24,6 +24,7 @@ from litagent.config import settings
 from litagent.db.connection import get_connection
 from litagent.db.models import (
     DIGESTIBLE_CATEGORIES,
+    FunnelStage,
     Paper,
     PaperDirectionMatch,
     ResearchDirection,
@@ -45,52 +46,73 @@ from litagent.db.repository import (
     upsert_research_direction,
 )
 from litagent.digest import build_digest, build_landscape_digest, sort_for_digest
-from litagent.directions import load_all_directions, load_direction, search_queries
+from litagent.directions import (
+    load_all_directions,
+    load_direction,
+    matches_search_terms,
+    search_queries,
+)
 from litagent.discovery.arxiv import ArxivSource
-from litagent.discovery.base import DiscoveredPaper
+from litagent.discovery.base import DiscoveredPaper, is_unreviewed_upload
 from litagent.discovery.openalex import OpenAlexSource
-from litagent.discovery.semantic_scholar import SemanticScholarSource
 from litagent.relevance.funnel import run_funnel
 from litagent.slack import post_digest
 
 logger = logging.getLogger(__name__)
 
-_PROVIDERS = ("arxiv", "openalex", "semantic_scholar")
+_PROVIDERS = ("arxiv", "openalex")
+
+
+_arxiv_feed: list[DiscoveredPaper] | None = None
+
+
+async def _arxiv_feed_once() -> list[DiscoveredPaper]:
+    """The arXiv feed is the same for every direction, so fetch it once per run."""
+    global _arxiv_feed
+    if _arxiv_feed is None:
+        _arxiv_feed = await ArxivSource().fetch_new()
+        logger.info("arXiv feed: %d papers", len(_arxiv_feed))
+    return _arxiv_feed
 
 
 async def discover_for_direction(direction: ResearchDirection) -> list[DiscoveredPaper]:
-    """Query every source for `direction`'s recent publications.
+    """Gather `direction`'s candidates.
 
-    Every source here requires every word of a query to actually co-occur
-    (arXiv's quoted phrase match, OpenAlex's stemmed AND match) -- so each
-    topic is queried separately and the results merged, rather than joining
-    all topics into one query that then matches nothing (see
-    `directions.search_queries`). One query/provider failure never blocks
-    the others (section 29); duplicate papers across topics/providers are
-    collapsed later by `db.repository.upsert_paper`.
+    arXiv: today's feed, filtered by the direction's `search_terms`. OpenAlex:
+    one query per topic (it needs every word of a query to co-occur, so topics
+    can't be joined -- see `directions.search_queries`). Semantic Scholar is
+    left out: it rate-limits for minutes per run and no paper it supplied in
+    six weeks passed the classifier. One source failing never blocks the
+    others (section 29); duplicates are collapsed by `upsert_paper`.
     """
     since = datetime.now(UTC) - timedelta(hours=direction.monitoring.publication_window_hours)
     results: list[DiscoveredPaper] = []
+    try:
+        feed = await _arxiv_feed_once()
+        results.extend(p for p in feed if matches_search_terms(direction, p.title, p.abstract))
+    except Exception:
+        logger.exception("Discovery source arxiv failed for direction %s", direction.id)
     for query in search_queries(direction):
-        for name, coro in (
-            ("arxiv", ArxivSource().search(query, max_results=50, sort_by="recency")),
-            ("openalex", OpenAlexSource().works_published_since(query, since=since.date(), limit=50)),
-            ("semantic_scholar", SemanticScholarSource().search_since(query, since=since.date())),
-        ):
-            try:
-                papers = await coro
-            except Exception:
-                logger.exception(
-                    "Discovery source %s failed for direction %s (query %r)", name, direction.id, query
+        try:
+            results.extend(
+                p
+                for p in await OpenAlexSource().works_published_since(
+                    query, since=since.date(), limit=50
                 )
-                continue
-            results.extend(papers)
+                if not is_unreviewed_upload(p)
+            )
+        except Exception:
+            logger.exception(
+                "Discovery source openalex failed for direction %s (query %r)", direction.id, query
+            )
     return results
 
 
 async def run_daily(
     direction_ids: list[str] | None = None, *, dry_run: bool = False
 ) -> Run:
+    global _arxiv_feed
+    _arxiv_feed = None
     conn = get_connection(settings.database_path)
     directions = (
         [load_direction(d) for d in direction_ids]
@@ -143,15 +165,17 @@ async def _process_direction(
             if created:
                 run.papers_deduplicated += 1
             # Only feed the (expensive) funnel candidates this direction
-            # hasn't already judged -- arXiv's search has no date filter, so
-            # the same old paper can be rediscovered every run otherwise,
-            # burning an LLM call on a paper already accepted or rejected.
+            # hasn't already had an LLM verdict on -- the lookback window
+            # rediscovers the same papers every run. Papers that stopped
+            # earlier (e.g. over the daily cap) are eligible again.
             # `seen_paper_ids` catches the same paper turning up twice
             # *within* this run (e.g. via two different topic queries, or
             # two different providers) before any paper_directions row
             # exists yet to dedupe against -- confirmed live: the same DOI
             # was fetched and analysed twice in one run without this check.
-            if paper.id not in seen_paper_ids and get_paper_direction_match(conn, paper.id, direction.id) is None:
+            previous = get_paper_direction_match(conn, paper.id, direction.id)
+            judged = previous is not None and previous.stage_reached == FunnelStage.LLM
+            if paper.id not in seen_paper_ids and not judged:
                 stored.append((paper, candidate))
                 seen_paper_ids.add(paper.id)
         except Exception:
@@ -173,16 +197,7 @@ async def _process_direction(
             analysed=False,
             created_at=datetime.now(UTC),
         )
-        if result.category in DIGESTIBLE_CATEGORIES:
-            try:
-                analysis = await analyse_paper(
-                    paper, direction, institutions=institutions_for_paper(conn, paper.id)
-                )
-                match = match.model_copy(update={"analysed": True, "analysis": analysis})
-                run.papers_analysed += 1
-            except Exception:
-                logger.exception("Analysis failed for %r -- kept as unanalysed", paper.title)
-        else:
+        if result.category not in DIGESTIBLE_CATEGORIES:
             run.papers_rejected += 1
         store_paper_direction_match(conn, match)
 
@@ -191,7 +206,22 @@ async def _process_direction(
     )
     entries = sort_for_digest(
         [(paper, match, institutions_for_paper(conn, paper.id)) for paper, match in digest_matches]
-    )
+    )[: settings.digest_max_papers]
+
+    # Analysis (a PDF download plus an LLM call) only for the papers actually
+    # being posted: a backlog can approve dozens, and the rest stay queued.
+    for index, (paper, match, institutions) in enumerate(entries):
+        if match.analysed:
+            continue
+        try:
+            analysis = await analyse_paper(paper, direction, institutions=institutions)
+        except Exception:
+            logger.exception("Analysis failed for %r -- kept as unanalysed", paper.title)
+            continue
+        match = match.model_copy(update={"analysed": True, "analysis": analysis})
+        store_paper_direction_match(conn, match)
+        entries[index] = (paper, match, institutions)
+        run.papers_analysed += 1
     run.papers_surfaced += len(entries)
     text = build_digest(direction.name, entries)
 

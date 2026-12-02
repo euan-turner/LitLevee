@@ -48,6 +48,13 @@ methods:
   - heterogeneous execution
   - autoscaling
 
+search_terms:
+  - LLM serving
+  - LLM inference
+  - prefill + decode
+  - KV cache
+  - inference + scheduling
+
 priority:
   core:
     - LLM serving
@@ -82,4 +89,4 @@ seeds:
 monitoring:
   enabled: false
   frequency: daily
-  publication_window_hours: 48
+  publication_window_hours: 504

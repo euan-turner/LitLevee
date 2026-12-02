@@ -1,9 +1,6 @@
 id: efficient-full-duplex-multimodal-inference
 name: Efficient Full-Duplex Multimodal Inference Systems
-research_question: How can we design and optimize systems and architectures to enable
-  efficient full-duplex multimodal interaction models across heterogeneous hardware
-  platforms, leveraging advanced scheduling algorithms and edge-cloud collaborative
-  inference to meet real-time performance demands?
+research_question: How can we design and optimize systems and architectures to enable efficient full-duplex multimodal interaction models across heterogeneous hardware platforms, leveraging advanced scheduling algorithms and edge-cloud collaborative inference to meet real-time performance demands?
 scope:
   included:
   - system architectures for multimodal interaction inference
@@ -50,6 +47,7 @@ search_terms:
 - multimodal + serving
 - multimodal + edge-cloud
 # A paper with one of these in its title is always surfaced.
+- multimodal compaction
 must_see:
 - full-duplex
 
@@ -74,15 +72,15 @@ venues:
   - IEEE Transactions on Mobile Computing
   - USENIX Symposium on Networked Systems Design and Implementation (NSDI)
   - ACM/IEEE Symposium on Edge Computing
-  - IEEE Conference on Computer Vision and Pattern Recognition (CVPR) workshops on
-    multimodal inference
+  - IEEE Conference on Computer Vision and Pattern Recognition (CVPR) workshops on multimodal inference
   - International Conference on Embedded Wireless Systems and Networks (EWSN)
   secondary:
   - NeurIPS workshops on distributed ML
   - ACM SIGCOMM
   - IEEE Real-Time Systems Symposium (RTSS)
 seeds:
-  positive: []
+  positive:
+  - 'UUBench: Understanding the Unspoken toward Full-Duplex Multimodal Interaction'
   negative: []
 monitoring:
   enabled: true

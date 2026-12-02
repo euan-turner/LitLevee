@@ -227,7 +227,7 @@ def _only_paper_id(conn) -> str:
 async def test_process_amendments_dry_run_changes_nothing(tmp_path, slack_settings, capsys) -> None:
     directory = _write(tmp_path / "directions")
     conn = get_connection(tmp_path / "t.db")
-    slack = _FakeSlack([_msg("10.0", "add listens while to voice")])
+    slack = _FakeSlack([_msg("10.0", "add this https://arxiv.org/abs/2611.30157")])
 
     await process_amendments(
         conn, dry_run=True, llm=_FakeLLM(_PLAN), slack_client=slack, arxiv=_FakeArxiv(),

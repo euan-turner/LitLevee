@@ -46,8 +46,12 @@ Choose an `intent`:
 
 Rules for `amend`:
 
-- Make the smallest change that does what was asked. Never remove or replace
-  anything they did not mention.
+- Edit exactly the field they name, and no other. "Add X to the search terms"
+  means `search_terms` only -- not `topics`, `scope.included` or anything
+  else. Only touch several fields when they ask for something that needs
+  them (e.g. "I want more of X"). Never remove or replace anything they
+  did not mention.
+- Do not claim in `reply` that you did more than the edits you return.
 - If only one direction is monitored, or the message clearly belongs to one,
   use it. If it could belong to several and the choice matters, use
   `clarify`.

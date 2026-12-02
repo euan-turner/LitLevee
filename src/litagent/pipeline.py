@@ -184,16 +184,7 @@ async def _process_direction(
             analysed=False,
             created_at=datetime.now(UTC),
         )
-        if result.category in DIGESTIBLE_CATEGORIES:
-            try:
-                analysis = await analyse_paper(
-                    paper, direction, institutions=institutions_for_paper(conn, paper.id)
-                )
-                match = match.model_copy(update={"analysed": True, "analysis": analysis})
-                run.papers_analysed += 1
-            except Exception:
-                logger.exception("Analysis failed for %r -- kept as unanalysed", paper.title)
-        else:
+        if result.category not in DIGESTIBLE_CATEGORIES:
             run.papers_rejected += 1
         store_paper_direction_match(conn, match)
 
@@ -203,6 +194,21 @@ async def _process_direction(
     entries = sort_for_digest(
         [(paper, match, institutions_for_paper(conn, paper.id)) for paper, match in digest_matches]
     )[: settings.digest_max_papers]
+
+    # Analysis (a PDF download plus an LLM call) only for the papers actually
+    # being posted: a backlog can approve dozens, and the rest stay queued.
+    for index, (paper, match, institutions) in enumerate(entries):
+        if match.analysed:
+            continue
+        try:
+            analysis = await analyse_paper(paper, direction, institutions=institutions)
+        except Exception:
+            logger.exception("Analysis failed for %r -- kept as unanalysed", paper.title)
+            continue
+        match = match.model_copy(update={"analysed": True, "analysis": analysis})
+        store_paper_direction_match(conn, match)
+        entries[index] = (paper, match, institutions)
+        run.papers_analysed += 1
     run.papers_surfaced += len(entries)
     text = build_digest(direction.name, entries)
 

@@ -1,0 +1,32 @@
+# Temporary: finds out why arXiv's API returns 403 to the broad query from
+# GitHub runners. Delete once resolved.
+name: arXiv probe
+on:
+  push:
+    branches: [broad-fetch]
+    paths: [.github/workflows/arxiv-probe.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          U='https://export.arxiv.org/api/query'
+          W='submittedDate:[202611150000 TO 202612022359]'
+          C='(cat:cs.CL OR cat:cs.SD OR cat:eess.AS OR cat:cs.LG)'
+          T='((ti:"full-duplex" OR abs:"full-duplex") OR (ti:"voice agent" OR abs:"voice agent"))'
+          UA='litagent-literature-monitor/0.1'
+          probe() { # label, query, extra curl args...
+            label="$1"; q="$2"; shift 2
+            code=$(curl -s -o body.txt -w '%{http_code}' -G "$U" --data-urlencode "search_query=$q" -d max_results=5 "$@")
+            echo "$code  $label  ($(grep -o '<opensearch:totalResults[^>]*>[0-9]*' body.txt | grep -o '[0-9]*$') results)"
+            [ "$code" != 200 ] && head -c 300 body.txt && echo
+            sleep 5
+          }
+          probe "A simple phrase"            'all:"full-duplex"'
+          probe "B full query, default UA"   "($T) AND $C AND $W"
+          probe "C full query, custom UA"    "($T) AND $C AND $W" -A "$UA"
+          probe "D no category filter"       "($T) AND $W"
+          probe "E no date window"           "($T) AND $C"
+          probe "F terms only"               "$T"
+          probe "G date window only"         "$C AND $W"
+          probe "H full query, custom UA, http1.1" "($T) AND $C AND $W" -A "$UA" --http1.1

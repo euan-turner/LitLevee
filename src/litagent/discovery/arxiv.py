@@ -6,6 +6,7 @@ which returns an Atom feed. No API key is required.
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import datetime
@@ -35,6 +36,22 @@ _RSS_URL = "https://rss.arxiv.org/atom/"
 _USER_AGENT = "litagent-literature-monitor/0.1"
 _FEED_NS = {"atom": "http://www.w3.org/2005/Atom", "dc": "http://purl.org/dc/elements/1.1/"}
 _ABSTRACT_RE = re.compile(r"Abstract:\s*(.*)", re.DOTALL)
+
+
+_ARXIV_REF_RE = re.compile(
+    r"(?:arxiv\.org/(?:abs|pdf|html)/|arxiv:\s*)(\d{4}\.\d{4,5})", re.IGNORECASE
+)
+
+
+def extract_arxiv_ids(text: str) -> list[str]:
+    """arXiv IDs mentioned in `text` as links or `arXiv:` references, in order,
+    without versions or duplicates."""
+    return list(dict.fromkeys(_ARXIV_REF_RE.findall(text)))
+
+
+def _meta_values(page: str, name: str) -> list[str]:
+    pattern = rf'<meta\s+name="{name}"\s+content="([^"]*)"'
+    return [html.unescape(v) for v in re.findall(pattern, page)]
 
 
 def normalize_arxiv_id(text: str) -> str:
@@ -97,6 +114,41 @@ class ArxivSource:
         finally:
             if owns_client:
                 await client.aclose()
+
+    async def fetch_abs(self, arxiv_id: str) -> DiscoveredPaper | None:
+        """One paper from its public abstract page.
+
+        Used instead of the API, which arXiv refuses to GitHub runners
+        (see `fetch_new`).
+        """
+        client = self._client or httpx.AsyncClient(timeout=30.0, follow_redirects=True)
+        owns_client = self._client is None
+        try:
+            response = await client.get(
+                f"https://arxiv.org/abs/{arxiv_id}", headers={"User-Agent": _USER_AGENT}
+            )
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+        finally:
+            if owns_client:
+                await client.aclose()
+        page = response.text
+        titles = _meta_values(page, "citation_title")
+        if not titles:
+            return None
+        abstracts = _meta_values(page, "citation_abstract")
+        dates = _meta_values(page, "citation_date")
+        return DiscoveredPaper(
+            title=" ".join(titles[0].split()),
+            abstract=_clean(abstracts[0]) if abstracts else None,
+            authors=_meta_values(page, "citation_author"),
+            arxiv_id=arxiv_id,
+            published_at=_parse_datetime(dates[0].replace("/", "-")) if dates else None,
+            paper_url=f"https://arxiv.org/abs/{arxiv_id}",
+            pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
+            source="arxiv",
+        )
 
     async def search_by_author(
         self, author_name: str, *, max_results: int = 25

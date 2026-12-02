@@ -356,6 +356,39 @@ substrings, rejecting 358 of 373 candidates, including full-duplex papers.
   about GBP 10/month.
 - Not yet done: amending directions from Slack, and a scheduled agent.
 
+### Amending directions from Slack (`amend.py`)
+
+User-requested: change a direction by typing in the channel. With no server
+(the delay to the next daily run was explicitly accepted), the run reads the
+channel *first*, so edits apply to that day's discovery.
+
+- **Reads with a history scope** (`groups:history` for the private
+  channel), which `slack.py`'s old docstring ruled out; chat:write-only
+  held while nothing needed to read. Missing scope is logged and skipped,
+  never fatal. Only top-level messages; the bot's own posts are filtered.
+- **A cursor in a new `meta` table** (`slack_cursor`) records the last
+  handled message; first run looks back 3 days. Ignored and failed messages
+  advance it too, so a bad message can't loop.
+- **The LLM returns structured `Amendment`s, not YAML.** Fixed fields, add/
+  remove/set, capped sizes; applied deterministically by
+  `directions.edit_direction` with ruamel.yaml so comments survive and the
+  file's own list-indent style is kept (a first attempt reformatted a whole
+  file for a 2-line edit). The edited result must still validate as a
+  `ResearchDirection` or nothing is written.
+- **Pasted arXiv links** are read from `arxiv.org/abs/<id>` (the API is
+  blocked from CI), stored, and *diagnosed* against each direction (never
+  judged / judged X because Y / matches `search_terms`?) before the LLM sees
+  them, so it can add a broader search term when that was the miss. The
+  abstract is untrusted text; the worst a hostile one can do is propose list
+  edits, which are bounded and git-revertible.
+- **The workflow commits `directions/` back** to the branch it ran on
+  (`always()`, so replies already sent aren't lost if a later step fails).
+  Assumes the branch isn't protected against the Actions token.
+- Seeds now also feed the embedding query text, so example papers help
+  ranking and not just the LLM prompt.
+- Deliberately not done: instant effect, thread-reply handling, an `undo`
+  command (git revert instead), per-paper feedback.
+
 ### Milestone 1 — Slack skeleton
 - Used `slack-bolt` with **Socket Mode** exactly as specified, so no public
   HTTP endpoint/ingress is needed even in production.

@@ -51,8 +51,9 @@ def direction_embedding_text(direction: ResearchDirection) -> str:
         direction.research_question,
         "Included: " + ", ".join(direction.scope.included),
         "Topics: " + ", ".join(direction.topics),
+        "Example papers: " + "; ".join(direction.seeds.positive),
     ]
-    return "\n".join(p for p in parts if p)
+    return "\n".join(p for p in parts if not p.endswith(": "))
 
 
 async def filter_by_embedding(

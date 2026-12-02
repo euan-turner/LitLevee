@@ -58,6 +58,21 @@ jobs:
           uv run python scripts/run_daily.py \
             ${{ inputs.dry_run && '--dry-run' || '' }}
 
+      # Direction files edited from Slack (src/litagent/amend.py) live on the
+      # code branch, so commit them back. `always()` so edits you were already
+      # told about aren't lost if a later pipeline step fails.
+      - name: Commit direction amendments
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          git config user.name "literature-agent-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add directions
+          if ! git diff --staged --quiet; then
+            git commit -m "Apply Slack amendments to research directions"
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
       - name: Persist database
         if: ${{ !inputs.dry_run }}
         run: |

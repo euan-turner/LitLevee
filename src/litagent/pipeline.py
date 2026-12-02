@@ -19,6 +19,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from litagent.amend import process_amendments
 from litagent.analysis.analyse import analyse_paper
 from litagent.config import settings
 from litagent.db.connection import get_connection
@@ -114,6 +115,11 @@ async def run_daily(
     global _arxiv_feed
     _arxiv_feed = None
     conn = get_connection(settings.database_path)
+    # First, so changes you asked for in Slack apply to today's run.
+    try:
+        await process_amendments(conn, dry_run=dry_run)
+    except Exception:
+        logger.exception("Processing Slack amendments failed")
     directions = (
         [load_direction(d) for d in direction_ids]
         if direction_ids

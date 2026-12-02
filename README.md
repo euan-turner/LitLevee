@@ -16,9 +16,8 @@ research-direction YAML profiles, arXiv/OpenAlex/Semantic Scholar
 discovery, a embedding -> LLM relevance funnel, structured paper
 analysis (author/institution tagging included), one-time landscape
 discovery, the daily Slack digest, and the GitHub Actions workflow.
-Interactive Slack functionality (feedback buttons, `/literature`) is
-deliberately V2 -- not yet built (section 24, gated on a manual evaluation
-period per section 37 milestone 8).
+Directions can be amended by messaging the channel (see below). Feedback
+buttons and slash commands are deliberately V2 -- not yet built (section 24).
 
 ## Requirements
 
@@ -48,23 +47,44 @@ period per section 37 milestone 8).
 
 ### Creating the Slack app
 
-Only `chat:write` is needed for V1 (section 22) -- no Socket Mode, no
-slash commands, no broad message-reading permission.
+Needs two Bot Token Scopes: `chat:write` (post digests and replies) and a
+history scope so the daily job can read what you type -- `groups:history`
+for a private channel, `channels:history` for a public one. No Socket Mode
+and no slash commands: nothing listens between runs.
 
 1. Go to <https://api.slack.com/apps> and create a new app ("From scratch").
-2. Under **OAuth & Permissions**, add the `chat:write` Bot Token Scope and
-   install the app to your workspace. Copy the **Bot User OAuth Token**
+2. Under **OAuth & Permissions**, add the `chat:write` and `groups:history`
+   Bot Token Scopes and install (or reinstall) the app to your workspace. Copy the **Bot User OAuth Token**
    into `SLACK_BOT_TOKEN` (starts with `xoxb-`).
 3. In Slack, create a private channel, e.g. `#literature-euan`, and invite
    the bot to it (`/invite @your-bot-name`). Copy the channel ID (from the
    channel details / "Copy link", the ID is the last path segment) into
    `SLACK_CHANNEL_ID`.
 
+## Changing a direction from Slack
+
+Type in the channel; the next daily run (07:17 UTC) reads your messages
+first, edits the direction files, commits them to the repo, and replies in a
+thread saying what changed:
+
+- "add turn-taking and barge-in to the voice search terms"
+- "I don't want anything about speech enhancement"
+- "stop monitoring the LLM serving direction"
+- "show me my directions"
+- a pasted arXiv link: "this one was missed" -- it's added as an example
+  paper, and the reply says why the pipeline missed it (never fetched, no
+  `search_terms` match, or judged irrelevant and why). If its title and
+  abstract don't match your `search_terms`, a broader term is added.
+
+Only top-level messages are read, not thread replies. Changes apply from the
+next run, and every one is a git commit, so `git revert` undoes it.
+`--dry-run` shows what it would do without editing, replying or moving on.
+
 ## Creating a research direction
 
 A research direction is a YAML file in `directions/` (see `new_design.md`
-section 4), not something configured through Slack -- it's the persistent
-object the whole pipeline runs against (section 2.1).
+section 4) -- the persistent object the whole pipeline runs against
+(section 2.1). You can edit it by hand or from Slack (above).
 
 Draft one from a plain-language description (functional requirement 3.1):
 

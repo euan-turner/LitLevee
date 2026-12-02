@@ -24,3 +24,11 @@ def test_plus_terms_need_both_parts() -> None:
 
 def test_unrelated_paper_does_not_match() -> None:
     assert not matches_search_terms(_DIRECTION, "Protein folding", "Biology only.")
+
+
+def test_zenodo_uploads_are_flagged_unreviewed() -> None:
+    from litagent.discovery.base import DiscoveredPaper, is_unreviewed_upload
+
+    assert is_unreviewed_upload(DiscoveredPaper(title="x", doi="10.5281/zenodo.24627290", source="openalex"))
+    assert not is_unreviewed_upload(DiscoveredPaper(title="x", doi="10.1145/3828523", source="openalex"))
+    assert not is_unreviewed_upload(DiscoveredPaper(title="x", source="arxiv"))

@@ -343,6 +343,8 @@ substrings, rejecting 358 of 373 candidates, including full-duplex papers.
   The feed has no history, so a missed daily run loses that day.
 - Semantic Scholar was dropped from daily discovery: it cost ~12 min of
   rate-limit waiting per run and none of its papers passed the classifier.
+- Zenodo DOIs (`10.5281/`) are dropped from OpenAlex results: the first
+  CI dry run's whole full-duplex digest was one author's templated uploads.
 - Analysis now runs only for the papers going into the digest, not every
   approved paper (a backlog run took over 40 minutes).
 - The lexical stage is gone: embedding ranking, then up to 80 LLM calls per

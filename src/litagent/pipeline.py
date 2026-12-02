@@ -53,7 +53,7 @@ from litagent.directions import (
     search_queries,
 )
 from litagent.discovery.arxiv import ArxivSource
-from litagent.discovery.base import DiscoveredPaper
+from litagent.discovery.base import DiscoveredPaper, is_unreviewed_upload
 from litagent.discovery.openalex import OpenAlexSource
 from litagent.relevance.funnel import run_funnel
 from litagent.slack import post_digest
@@ -95,7 +95,11 @@ async def discover_for_direction(direction: ResearchDirection) -> list[Discovere
     for query in search_queries(direction):
         try:
             results.extend(
-                await OpenAlexSource().works_published_since(query, since=since.date(), limit=50)
+                p
+                for p in await OpenAlexSource().works_published_since(
+                    query, since=since.date(), limit=50
+                )
+                if not is_unreviewed_upload(p)
             )
         except Exception:
             logger.exception(

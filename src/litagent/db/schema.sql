@@ -123,3 +123,9 @@ CREATE TABLE IF NOT EXISTS runs (
     slack_status TEXT,
     error TEXT
 );
+
+-- Small key/value store for pipeline bookkeeping (e.g. the Slack cursor).
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

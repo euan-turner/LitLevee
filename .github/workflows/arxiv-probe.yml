@@ -1,5 +1,5 @@
-# Temporary: finds out why arXiv's API returns 403 to the broad query from
-# GitHub runners. Delete once resolved.
+# Temporary: finds an official arXiv feed reachable from GitHub runners.
+# Delete once resolved.
 name: arXiv probe
 on:
   push:
@@ -10,23 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          U='https://export.arxiv.org/api/query'
-          W='submittedDate:[202611150000 TO 202612022359]'
-          C='(cat:cs.CL OR cat:cs.SD OR cat:eess.AS OR cat:cs.LG)'
-          T='((ti:"full-duplex" OR abs:"full-duplex") OR (ti:"voice agent" OR abs:"voice agent"))'
-          UA='litagent-literature-monitor/0.1'
-          probe() { # label, query, extra curl args...
-            label="$1"; q="$2"; shift 2
-            code=$(curl -s -o body.txt -w '%{http_code}' -G "$U" --data-urlencode "search_query=$q" -d max_results=5 "$@")
-            echo "$code  $label  ($(grep -o '<opensearch:totalResults[^>]*>[0-9]*' body.txt | grep -o '[0-9]*$') results)"
-            [ "$code" != 200 ] && head -c 300 body.txt && echo
-            sleep 5
+          probe() { # label, url
+            code=$(curl -s -L -o body.txt -w '%{http_code}' -A 'litagent-literature-monitor/0.1' "$2")
+            echo "RESULT $code  $1  bytes=$(wc -c < body.txt) entries=$(grep -o '<entry>\|<item>\|arxiv.org/abs/' body.txt | wc -l)"
+            sleep 4
           }
-          probe "A simple phrase"            'all:"full-duplex"'
-          probe "B full query, default UA"   "($T) AND $C AND $W"
-          probe "C full query, custom UA"    "($T) AND $C AND $W" -A "$UA"
-          probe "D no category filter"       "($T) AND $W"
-          probe "E no date window"           "($T) AND $C"
-          probe "F terms only"               "$T"
-          probe "G date window only"         "$C AND $W"
-          probe "H full query, custom UA, http1.1" "($T) AND $C AND $W" -A "$UA" --http1.1
+          probe "rss atom cs.SD"          'https://rss.arxiv.org/atom/cs.SD'
+          probe "rss atom multi-category" 'https://rss.arxiv.org/atom/cs.CL+cs.SD+eess.AS'
+          probe "list pastweek cs.SD"     'https://arxiv.org/list/cs.SD/pastweek?skip=0&show=100'
+          probe "oai-pmh"                 'https://export.arxiv.org/oai2?verb=ListRecords&metadataPrefix=arXiv&set=cs:cs.SD&from=2026-11-28'
+          probe "hf daily papers"         'https://huggingface.co/api/daily_papers?date=2026-12-01'

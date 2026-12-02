@@ -97,7 +97,7 @@ the recent-publication window (section 2.2).
 
 ### What gets fetched
 
-- `search_terms`: broad arXiv title/abstract terms, OR'd together (`a + b`
+- `search_terms`: broad terms matched against each day's arXiv feed (`a + b`
   requires both). Widen these if you're missing papers.
 - `must_see`: an arXiv paper with one of these in its title is always
   surfaced.
@@ -112,7 +112,7 @@ stay queued for later days.
 uv run python scripts/run_daily.py [--direction ID ...] [--dry-run]
 ```
 
-Runs discovery (arXiv + OpenAlex + Semantic Scholar) -> dedup -> the
+Runs discovery (arXiv feed + OpenAlex) -> dedup -> the
 relevance funnel -> analysis of Core/Interesting papers -> a Slack digest,
 for every direction with `monitoring.enabled: true` (or just the ones
 named with `--direction`). `--dry-run` prints the digest instead of

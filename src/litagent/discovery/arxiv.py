@@ -6,10 +6,9 @@ which returns an Atom feed. No API key is required.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
-from datetime import date, datetime
+from datetime import datetime
 from xml.etree import ElementTree
 
 import httpx
@@ -29,21 +28,13 @@ _TRAILING_VERSION_RE = re.compile(r"v\d+$")
 
 # Fields these directions publish in. Keeps wireless "full-duplex" (cs.IT,
 # cs.NI, eess.SP) out of the results.
-_CATEGORIES = ("cs.AI", "cs.CL", "cs.CV", "cs.DC", "cs.HC", "cs.LG", "cs.MM", "cs.SD", "eess.AS")
-_PAGE_SIZE = 200
-_PAGE_DELAY_SECONDS = 3.0  # arXiv asks for at most one request every 3s
-_MAX_ATTEMPTS = 4
-
-
-def build_recent_query(terms: list[str], *, since: date, until: date) -> str:
-    """OR together `terms` over title/abstract; "a + b" requires both."""
-    groups = []
-    for term in terms:
-        parts = [f'(ti:"{p.strip()}" OR abs:"{p.strip()}")' for p in term.split(" + ")]
-        groups.append("(" + " AND ".join(parts) + ")")
-    categories = " OR ".join(f"cat:{c}" for c in _CATEGORIES)
-    window = f"submittedDate:[{since:%Y%m%d}0000 TO {until:%Y%m%d}2359]"
-    return f"({' OR '.join(groups)}) AND ({categories}) AND {window}"
+CATEGORIES = ("cs.AI", "cs.CL", "cs.CV", "cs.DC", "cs.HC", "cs.LG", "cs.MM", "cs.SD", "eess.AS")
+_RSS_URL = "https://rss.arxiv.org/atom/"
+# arXiv's API (export.arxiv.org) answers 403 to GitHub Actions runners, so
+# daily discovery reads the official RSS feeds instead. Identify ourselves.
+_USER_AGENT = "litagent-literature-monitor/0.1"
+_FEED_NS = {"atom": "http://www.w3.org/2005/Atom", "dc": "http://purl.org/dc/elements/1.1/"}
+_ABSTRACT_RE = re.compile(r"Abstract:\s*(.*)", re.DOTALL)
 
 
 def normalize_arxiv_id(text: str) -> str:
@@ -89,54 +80,23 @@ class ArxivSource:
             if owns_client:
                 await client.aclose()
 
-    async def search_recent(
-        self, terms: list[str], *, since: date, until: date, max_results: int = 2000
-    ) -> list[DiscoveredPaper]:
-        """Everything submitted in the window that matches any of `terms`.
+    async def fetch_new(self, categories: tuple[str, ...] = CATEGORIES) -> list[DiscoveredPaper]:
+        """Papers in the latest announcement of `categories` (arXiv's RSS feed).
 
-        Pages through the results. A page that still fails after retries ends
-        the fetch with whatever was collected, unless nothing was.
+        Covers one announcement day, so a daily run sees each paper once.
+        Revised versions of older papers (`replace`) are skipped.
         """
-        client = self._client or httpx.AsyncClient(timeout=60.0)
+        client = self._client or httpx.AsyncClient(timeout=60.0, follow_redirects=True)
         owns_client = self._client is None
-        papers: list[DiscoveredPaper] = []
-        params = {
-            "search_query": build_recent_query(terms, since=since, until=until),
-            "max_results": _PAGE_SIZE,
-            "sortBy": "submittedDate",
-            "sortOrder": "descending",
-        }
         try:
-            for start in range(0, max_results, _PAGE_SIZE):
-                try:
-                    page = await self._get_page(client, {**params, "start": start})
-                except httpx.HTTPError:
-                    if not papers:
-                        raise
-                    logger.exception("arXiv paging stopped early at result %d", start)
-                    break
-                papers.extend(page)
-                if len(page) < _PAGE_SIZE:
-                    break
-                await asyncio.sleep(_PAGE_DELAY_SECONDS)
+            response = await client.get(
+                _RSS_URL + "+".join(categories), headers={"User-Agent": _USER_AGENT}
+            )
+            response.raise_for_status()
+            return _parse_rss(response.text)
         finally:
             if owns_client:
                 await client.aclose()
-        return papers
-
-    async def _get_page(
-        self, client: httpx.AsyncClient, params: dict[str, str | int]
-    ) -> list[DiscoveredPaper]:
-        for attempt in range(1, _MAX_ATTEMPTS + 1):
-            try:
-                response = await client.get(_ARXIV_API_URL, params=params)
-                response.raise_for_status()
-                return _parse_feed(response.text)
-            except httpx.HTTPError:
-                if attempt == _MAX_ATTEMPTS:
-                    raise
-                await asyncio.sleep(_PAGE_DELAY_SECONDS * attempt * 2)
-        return []  # unreachable
 
     async def search_by_author(
         self, author_name: str, *, max_results: int = 25
@@ -245,3 +205,33 @@ def _parse_datetime(value: str | None) -> datetime | None:
     except ValueError:
         logger.warning("Could not parse arXiv published date: %r", value)
         return None
+
+
+def _parse_rss(xml_text: str) -> list[DiscoveredPaper]:
+    root = ElementTree.fromstring(xml_text)
+    papers = []
+    for entry in root.findall("atom:entry", _FEED_NS):
+        announce = entry.find("{http://arxiv.org/schemas/atom}announce_type")
+        if announce is not None and announce.text and announce.text.startswith("replace"):
+            continue
+        raw_id = (entry.findtext("atom:id", "", _FEED_NS)).rsplit(":", 1)[-1]
+        arxiv_id = _TRAILING_VERSION_RE.sub("", raw_id)
+        title = entry.findtext("atom:title", "", _FEED_NS)
+        if not arxiv_id or not title:
+            continue
+        summary = entry.findtext("atom:summary", "", _FEED_NS)
+        abstract_match = _ABSTRACT_RE.search(summary)
+        creators = entry.findtext("dc:creator", "", _FEED_NS)
+        papers.append(
+            DiscoveredPaper(
+                title=" ".join(title.split()),
+                abstract=_clean(abstract_match.group(1) if abstract_match else summary),
+                authors=[name.strip() for name in creators.split(",") if name.strip()],
+                arxiv_id=arxiv_id,
+                published_at=_parse_datetime(entry.findtext("atom:published", None, _FEED_NS)),
+                paper_url=f"https://arxiv.org/abs/{arxiv_id}",
+                pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
+                source="arxiv",
+            )
+        )
+    return papers

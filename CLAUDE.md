@@ -333,9 +333,18 @@ weeks. Causes: arXiv was queried with each topic as an exact phrase (most
 matched nothing), and the lexical stage matched whole YAML phrases as
 substrings, rejecting 358 of 373 candidates, including full-duplex papers.
 
-- arXiv now gets one OR query over `search_terms`, restricted to a set of
-  categories and a 21-day `submittedDate` window (arXiv does support date
-  filtering, contrary to earlier notes above).
+- **arXiv's API (`export.arxiv.org`) returns 403 to GitHub Actions
+  runners** for every query, plain ones included. The database shows it
+  supplied ~100 papers/day until mid-October 2026 and ~none after, which
+  nothing flagged (a failed source is only logged). Discovery now reads
+  arXiv's official RSS feeds (`rss.arxiv.org/atom/<categories>`, reachable
+  from CI, one announcement day per fetch) once per run and filters by
+  `search_terms`. Do not try to evade the block (e.g. browser User-Agents).
+  The feed has no history, so a missed daily run loses that day.
+- Semantic Scholar was dropped from daily discovery: it cost ~12 min of
+  rate-limit waiting per run and none of its papers passed the classifier.
+- Analysis now runs only for the papers going into the digest, not every
+  approved paper (a backlog run took over 40 minutes).
 - The lexical stage is gone: embedding ranking, then up to 80 LLM calls per
   direction. Only LLM verdicts are final; other papers are retried.
 - `must_see` title terms are always surfaced (arXiv only).

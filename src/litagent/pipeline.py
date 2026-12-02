@@ -46,60 +46,69 @@ from litagent.db.repository import (
     upsert_research_direction,
 )
 from litagent.digest import build_digest, build_landscape_digest, sort_for_digest
-from litagent.directions import load_all_directions, load_direction, search_queries
+from litagent.directions import (
+    load_all_directions,
+    load_direction,
+    matches_search_terms,
+    search_queries,
+)
 from litagent.discovery.arxiv import ArxivSource
 from litagent.discovery.base import DiscoveredPaper
 from litagent.discovery.openalex import OpenAlexSource
-from litagent.discovery.semantic_scholar import SemanticScholarSource
 from litagent.relevance.funnel import run_funnel
 from litagent.slack import post_digest
 
 logger = logging.getLogger(__name__)
 
-_PROVIDERS = ("arxiv", "openalex", "semantic_scholar")
+_PROVIDERS = ("arxiv", "openalex")
+
+
+_arxiv_feed: list[DiscoveredPaper] | None = None
+
+
+async def _arxiv_feed_once() -> list[DiscoveredPaper]:
+    """The arXiv feed is the same for every direction, so fetch it once per run."""
+    global _arxiv_feed
+    if _arxiv_feed is None:
+        _arxiv_feed = await ArxivSource().fetch_new()
+        logger.info("arXiv feed: %d papers", len(_arxiv_feed))
+    return _arxiv_feed
 
 
 async def discover_for_direction(direction: ResearchDirection) -> list[DiscoveredPaper]:
-    """Query every source for `direction`'s recent publications.
+    """Gather `direction`'s candidates.
 
-    arXiv gets one broad query over `search_terms`. Every source here requires every word of a query to actually co-occur
-    (arXiv's quoted phrase match, OpenAlex's stemmed AND match) -- so each
-    topic is queried separately and the results merged, rather than joining
-    all topics into one query that then matches nothing (see
-    `directions.search_queries`). One query/provider failure never blocks
-    the others (section 29); duplicate papers across topics/providers are
-    collapsed later by `db.repository.upsert_paper`.
+    arXiv: today's feed, filtered by the direction's `search_terms`. OpenAlex:
+    one query per topic (it needs every word of a query to co-occur, so topics
+    can't be joined -- see `directions.search_queries`). Semantic Scholar is
+    left out: it rate-limits for minutes per run and no paper it supplied in
+    six weeks passed the classifier. One source failing never blocks the
+    others (section 29); duplicates are collapsed by `upsert_paper`.
     """
     since = datetime.now(UTC) - timedelta(hours=direction.monitoring.publication_window_hours)
     results: list[DiscoveredPaper] = []
-    terms = [*direction.must_see, *direction.search_terms] or search_queries(direction)
     try:
-        results.extend(
-            await ArxivSource().search_recent(
-                terms, since=since.date(), until=datetime.now(UTC).date()
-            )
-        )
+        feed = await _arxiv_feed_once()
+        results.extend(p for p in feed if matches_search_terms(direction, p.title, p.abstract))
     except Exception:
         logger.exception("Discovery source arxiv failed for direction %s", direction.id)
     for query in search_queries(direction):
-        for name, coro in (
-            ("openalex", OpenAlexSource().works_published_since(query, since=since.date(), limit=50)),
-            ("semantic_scholar", SemanticScholarSource().search_since(query, since=since.date())),
-        ):
-            try:
-                papers = await coro
-            except Exception:
-                logger.exception(
-                    "Discovery source %s failed for direction %s (query %r)", name, direction.id, query
-                )
-                continue
-            results.extend(papers)
+        try:
+            results.extend(
+                await OpenAlexSource().works_published_since(query, since=since.date(), limit=50)
+            )
+        except Exception:
+            logger.exception(
+                "Discovery source openalex failed for direction %s (query %r)", direction.id, query
+            )
     return results
 
 
 async def run_daily(
     direction_ids: list[str] | None = None, *, dry_run: bool = False
 ) -> Run:
+    global _arxiv_feed
+    _arxiv_feed = None
     conn = get_connection(settings.database_path)
     directions = (
         [load_direction(d) for d in direction_ids]

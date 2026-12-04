@@ -5,7 +5,6 @@ scope:
   included:
   - system architectures for multimodal interaction inference
   - full-duplex multimodal interaction models
-  - heterogeneous hardware utilization in inference
   - scheduling algorithms for inference workloads
   - edge-cloud collaborative inference frameworks
   excluded:
@@ -16,7 +15,6 @@ scope:
   - hardware design without inference systems context
 topics:
 - full-duplex multimodal interaction
-- heterogeneous hardware
 - scheduling algorithms
 - edge-cloud collaboration
 - efficient inference

@@ -46,6 +46,11 @@ search_terms:
 - multimodal + edge-cloud
 # A paper with one of these in its title is always surfaced.
 - multimodal compaction
+- long-context
+- audio-to-audio
+- audio/video-to-audio
+- omnimodal serving
+- realtime omnimodal
 must_see:
 - full-duplex
 

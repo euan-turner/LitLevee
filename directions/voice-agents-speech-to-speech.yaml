@@ -27,6 +27,7 @@ scope:
     - voice cloning, deepfake detection and speaker verification
     - text-only LLM serving with no audio or real-time interaction aspect
 
+    - ASR models
 topics:
   - voice agent serving
   - speech-to-speech inference
@@ -55,17 +56,17 @@ methods:
 
 # Broad arXiv title/abstract terms (OR'd; "a + b" means both).
 search_terms:
-- full duplex
-- speech-to-speech
-- voice agent
-- spoken dialogue
-- speech language model
-- audio language model
-- omni-modal
-- real-time speech
-- streaming speech
-- speech + serving
-- voice + latency
+  - full duplex
+  - speech-to-speech
+  - voice agent
+  - spoken dialogue
+  - speech language model
+  - audio language model
+  - omni-modal
+  - real-time speech
+  - streaming speech
+  - speech + serving
+  - voice + latency
 
 # A paper with one of these in its title is always surfaced.
 must_see:
